@@ -191,16 +191,23 @@ async function handleLogin(params) {
     await page.goto(params.url, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {});
     // 等待登录表单
     await page.waitForSelector('input[name=username]', { timeout: 10000 }).catch(() => {});
-    await page.fill('input[name=username]', params.username || 'admin').catch(() => {});
-    await page.fill('input[name=password]', params.password || '123456').catch(() => {});
-    await page.click('button[type=submit]').catch(() => {});
+    // 页面上可能同时存在其它表单（如顶部搜索框），登录必须落在 action 指向 login 的表单里，
+    // 否则会误提交搜索表单，URL 又恰好不再是 /login，导致「登录成功」误判
+    const loginForm = await page.$('form[action*="login"] input[name=username]');
+    const userSel = loginForm ? 'form[action*="login"] input[name=username]' : 'input[name=username]';
+    const passSel = loginForm ? 'form[action*="login"] input[name=password]' : 'input[name=password]';
+    const submitSel = loginForm ? 'form[action*="login"] button[type=submit]' : 'button[type=submit]';
+    await page.fill(userSel, params.username || 'admin').catch(() => {});
+    await page.fill(passSel, params.password || '123456').catch(() => {});
+    await page.click(submitSel).catch(() => {});
     // 等待跳转（登录成功后跳转到后台首页，或 AJAX 处理完成）
     await page.waitForLoadState('domcontentloaded', { timeout: 15000 }).catch(() => {});
     await new Promise(r => setTimeout(r, 1500));
     const url = page.url();
     const title = await page.title().catch(() => '');
-    // 判断是否登录成功：URL 不再是 login
-    const loggedIn = url.indexOf('/login') === -1;
+    // 判断是否登录成功：URL 不再是 login，且登录表单已经从页面上消失
+    const stillHasLoginForm = await page.$('form[action*="login"] input[name=password]');
+    const loggedIn = url.indexOf('/login') === -1 && !stillHasLoginForm;
     return { ok: true, loggedIn: loggedIn, url: url, title: title };
 }
 

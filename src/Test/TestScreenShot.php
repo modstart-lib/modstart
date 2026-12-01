@@ -669,6 +669,11 @@ class TestScreenShot
             echo "  [跳过] 页面访问失败: " . (isset($ret['error']) ? $ret['error'] : 'unknown') . "\n";
             return false;
         }
+        // 后台列表 / 详情的数据由 JS 异步加载，domcontentloaded 时还是「加载中」空表格，
+        // 直接截图会拍到空列表（历史上的模块预览图就是这样废掉的），这里先等加载完成
+        if (!self::waitPageLoaded()) {
+            echo "  [提示] 页面异步内容加载超时，按当前画面截图\n";
+        }
         $outDir = self::screenShotDir($module);
         if (!is_dir($outDir)) {
             @mkdir($outDir, 0755, true);
@@ -685,6 +690,32 @@ class TestScreenShot
         self::$screenshots[] = $file;
         echo "  OK $file (" . FileUtil::formatByte(filesize($file)) . ")\n";
         return $file;
+    }
+
+    /**
+     * 等待后台页面异步内容加载完成
+     *
+     * 后台列表 / 详情的数据由 JS 异步请求，页面 domcontentloaded 时仍是「加载中」空表格，
+     * 直接截图会拍到空列表（历史上 Task / Problem 的模块预览图就是这样废掉的）。
+     * 这里轮询等待页面上的「加载中」提示消失，最多等 10 秒。
+     *
+     * @return bool 是否在超时前加载完成
+     */
+    private static function waitPageLoaded()
+    {
+        $script = '(async function () {'
+            . 'var deadline = Date.now() + 10000;'
+            . 'while (Date.now() < deadline) {'
+            . 'var text = document.body ? document.body.innerText : "";'
+            . 'if (text.indexOf("加载中") === -1) { return true; }'
+            . 'await new Promise(function (resolve) { setTimeout(resolve, 200); });'
+            . '}'
+            . 'return false;'
+            . '})()';
+        $loaded = TestBrowser::evalJs($script);
+        // 列表渲染完成后图片可能还在加载，等图片与字体就绪再截图
+        TestBrowser::waitAssets(2000);
+        return !empty($loaded);
     }
 
     /**
