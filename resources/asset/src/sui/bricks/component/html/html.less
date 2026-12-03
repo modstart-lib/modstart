@@ -190,15 +190,21 @@
     }
 
     a {
-        color: var(--color-link);
-        text-decoration: none;
+        // 正文链接：主题主色在高亮/浅底上对比度常低于 4.5:1，
+        // 正文内改用深色文字 + 下划线（颜色不作为唯一识别依据），
+        // 品牌色保留在下划线与 hover 态。
+        color: var(--color-heading);
+        text-decoration: underline;
+        text-decoration-thickness: 0.0625rem;
+        text-decoration-color: var(--color-primary);
+        text-underline-offset: 0.2em;
         transition: var(--transition);
     }
 
     a:hover,
     a:active {
-        color: var(--color-link-hover);
-        text-decoration: underline;
+        color: var(--color-primary-dark);
+        text-decoration-color: currentColor;
         text-underline-offset: 0.2em;
     }
 
@@ -304,7 +310,13 @@
         padding: 0.5em 0;
         margin-top: 0;
         margin-bottom: 0;
-        padding-left: 1.4em;
+        padding-left: 1.6em;
+    }
+
+    li {
+        // 长条目换行时对齐到文字起点，而不是回到序号/圆点位置
+        list-style-position: outside;
+        padding-left: 0.2em;
     }
 
     ol {
