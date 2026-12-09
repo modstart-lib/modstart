@@ -123,6 +123,22 @@ class FileManager
     private static function configExecute(InputPackage $input, $category, $uploadTable, $uploadCategoryTable, $userId, $option, $param)
     {
         $data = DataManager::uploadConfig($category);
+        if (!DataManager::isAllowed($param, UploadAllowType::ACTIVE_CONTENT)) {
+            // 非可信上传入口不向前端暴露可执行内容类型（html/css/php 等），
+            // 与 DataManager 的服务端拦截保持一致，避免界面可选但上传必失败
+            foreach ($data['category'] as $cat => $catConfig) {
+                if (empty($catConfig['extensions']) || !is_array($catConfig['extensions'])) {
+                    continue;
+                }
+                $extensions = [];
+                foreach ($catConfig['extensions'] as $extension) {
+                    if (!DataManager::isActiveContentExtension($extension)) {
+                        $extensions[] = $extension;
+                    }
+                }
+                $data['category'][$cat]['extensions'] = $extensions;
+            }
+        }
         return Response::generateSuccessData($data);
     }
 
@@ -252,7 +268,7 @@ class FileManager
             $realPath = $file->getPathname();
         }
         $content = file_get_contents($realPath);
-        $ret = DataManager::upload($category, $filename, $content, $option);
+        $ret = DataManager::upload($category, $filename, $content, $option, $param);
         if ($ret['code']) {
             return Response::jsonError($ret['msg']);
         }
@@ -284,7 +300,7 @@ class FileManager
         $input = InputPackage::buildFromInput();
         $filename = $input->getTrimString('filename');
         $content = $input->getBase64Image('data');
-        $ret = DataManager::upload($category, $filename, $content, $option);
+        $ret = DataManager::upload($category, $filename, $content, $option, $param);
         if ($ret['code']) {
             return Response::jsonError($ret['msg']);
         }
@@ -311,7 +327,7 @@ class FileManager
         $path = $input->getTrimString('path');
         $categoryId = $input->getInteger('categoryId', -1);
         BizException::throwsIfEmpty('path empty', $path);
-        $ret = DataManager::storeTempDataByPath($path, $option);
+        $ret = DataManager::storeTempDataByPath($path, $option, $param);
         if ($ret['code']) {
             return Response::jsonError($ret['msg']);
         }
@@ -350,7 +366,7 @@ class FileManager
         $path = $input->getTrimString('path');
         $categoryId = max($input->getInteger('categoryId'), 0);
         BizException::throwsIfEmpty('path empty', $path);
-        $ret = DataManager::storeTempDataByPath($path, $option);
+        $ret = DataManager::storeTempDataByPath($path, $option, $param);
         if ($ret['code']) {
             return Response::jsonError($ret['msg']);
         }

@@ -195,13 +195,40 @@ class TestUi
     }
 
     /**
+     * 提交带文件的请求（multipart/form-data，携带后台登录态）
+     *
+     * @param string $path      完整路径，如 /admin/data/file_manager/file
+     * @param array  $params    表单参数
+     * @param string $fileField 文件字段名
+     * @param string $filePath  本地文件绝对路径
+     * @return array ['status' => int, 'body' => string]
+     */
+    public static function postFile($path, $params = [], $fileField = 'file', $filePath = '')
+    {
+        // UploadedFile 构造参数在 Symfony 2.7 ~ 6.x 之间不一致，
+        // 按反射定位 test 参数位置，兼容 PHP 5.6 ~ 8.x
+        $fileClass = 'Symfony\Component\HttpFoundation\File\UploadedFile';
+        $args = array($filePath, basename($filePath), null, null, null);
+        $reflection = new \ReflectionMethod($fileClass, '__construct');
+        foreach ($reflection->getParameters() as $param) {
+            if ($param->getName() === 'test') {
+                $args = array_slice($args, 0, $param->getPosition());
+                $args[$param->getPosition()] = true;
+                break;
+            }
+        }
+        $file = (new \ReflectionClass($fileClass))->newInstanceArgs($args);
+        return self::request('POST', $path, $params, [$fileField => $file]);
+    }
+
+    /**
      * 通过 Laravel HTTP Kernel 发起内部请求（完整中间件链路）
      * @param string $method
      * @param string $path
      * @param array $params
      * @return array ['status' => int, 'body' => string]
      */
-    private static function request($method, $path, $params = [])
+    private static function request($method, $path, $params = [], $files = [])
     {
         // 携带 admin session cookie（session id 从 session store 获取）
         $session = app('session.store');
@@ -210,9 +237,9 @@ class TestUi
         if ($sessionId) {
             $cookies[config('session.cookie', 'ssid')] = $sessionId;
         }
-        $request = \Illuminate\Http\Request::create($path, $method, $params, $cookies, [], [
+        $request = \Illuminate\Http\Request::create($path, $method, $params, $cookies, $files, [
             'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest',
-            'CONTENT_TYPE' => 'application/x-www-form-urlencoded',
+            'CONTENT_TYPE' => empty($files) ? 'application/x-www-form-urlencoded' : 'multipart/form-data',
         ]);
         /** @var \Illuminate\Foundation\Http\Kernel $kernel */
         $kernel = app('Illuminate\Contracts\Http\Kernel');

@@ -58,7 +58,9 @@ abstract class AbstractDataStorage
 
     public function softDelete($file)
     {
-        return $this->move($file, self::DATA . '/_trash/' . date('Ymd_H') . '/' . $file);
+        // 软删除目录同样位于 public/ 下，路径若可推算（原路径 + 固定前缀），
+        // 攻击者删除自己上传的文件后仍可通过构造地址访问，因此加入不可预测的随机段
+        return $this->move($file, self::DATA . '/_trash/' . date('Ymd_H') . '/' . strtolower(Str::random(16)) . '/' . $file);
     }
 
     abstract public function put($file, $content);

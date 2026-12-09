@@ -13,6 +13,7 @@ use ModStart\Data\DataManager;
 use ModStart\Data\DataStorageType;
 use ModStart\Data\FileManager;
 use ModStart\Data\UeditorManager;
+use ModStart\Data\UploadAllowType;
 
 class DataController extends Controller
 {
@@ -66,6 +67,9 @@ class DataController extends Controller
                     }
                 },
                 [
+                    // 后台管理员属于可信上传通道：显式放行活动内容（html/css 等），与可编辑模板的权限等价；
+                    // 会员端 / 客服 / 工具箱等前台入口不声明 allows，默认被 DataManager 拦截
+                    'allows' => [UploadAllowType::ACTIVE_CONTENT],
                     'eventOpt' => [
                         'param' => array_merge([
                             'userType' => 'admin',

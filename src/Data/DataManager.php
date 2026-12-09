@@ -36,6 +36,67 @@ class DataManager
     private static $storages = [];
     private static $config = null;
 
+    /**
+     * 浏览器或服务器可直接执行的活动内容扩展名
+     *
+     * 上传文件最终落在 public/ 下，由 Web 服务器按扩展名直接返回：
+     * html 等格式会在主站源上被浏览器执行（stored XSS），
+     * php 等格式在服务器解析配置不当时会被执行（RCE）。
+     * 这类内容默认不允许通过通用上传入口写入，避免任意登录用户在主站源上发布可执行内容。
+     */
+    private static $activeContentExtensions = [
+        'html', 'htm', 'xhtml', 'xht', 'shtml', 'shtm',
+        'css',
+        'php', 'php3', 'php4', 'php5', 'php7', 'phtml', 'pht', 'phar',
+        'jsp', 'jspx', 'asp', 'aspx', 'ashx', 'asmx', 'cgi', 'pl',
+    ];
+
+    /**
+     * 是否为活动内容扩展名（浏览器或服务器可直接执行）
+     *
+     * @param string $extension
+     * @return bool
+     */
+    public static function isActiveContentExtension($extension)
+    {
+        return in_array(strtolower($extension), self::$activeContentExtensions);
+    }
+
+    /**
+     * 判断上传参数是否显式放行了某项能力
+     *
+     * @param array $param 上传附加参数
+     * @param string $allow UploadAllowType 中的能力值
+     * @return bool
+     */
+    public static function isAllowed($param, $allow)
+    {
+        if (empty($param['allows'])) {
+            return false;
+        }
+        $allows = is_array($param['allows']) ? $param['allows'] : [$param['allows']];
+        return in_array($allow, $allows);
+    }
+
+    /**
+     * 活动内容上传校验：默认拒绝，可信场景（如后台管理员）通过 $param['allows'] 放行
+     *
+     * @param string $extension
+     * @param array $param
+     * @return string|null 拒绝原因，允许时返回 null
+     */
+    private static function activeContentDenyMessage($extension, $param)
+    {
+        if (!self::isActiveContentExtension($extension)) {
+            return null;
+        }
+        if (!self::isAllowed($param, UploadAllowType::ACTIVE_CONTENT)) {
+            return L('File extension %s not permit', $extension);
+        }
+        LogUtil::info('DataManager.ActiveContentUpload', ['extension' => $extension]);
+        return null;
+    }
+
     public static function uploadConfig($category)
     {
         if (!is_array($category)) {
@@ -202,6 +263,10 @@ class DataManager
                 return Response::generate(-4, L('File extension %s not permit', $extension));
             }
         }
+        $deny = self::activeContentDenyMessage($extension, $param);
+        if (null !== $deny) {
+            return Response::generate(-4, $deny);
+        }
         if ($file['size'] > $config['maxSize']) {
             return Response::generate(-5, L('File Size Limit %s', FileUtil::formatByte($config['maxSize'])));
         }
@@ -278,6 +343,10 @@ class DataManager
         $extension = FileUtil::extension($filename);
         if (!in_array($extension, $config['extensions'])) {
             return Response::generate(-4, L('File extension %s not permit', $extension));
+        }
+        $deny = self::activeContentDenyMessage($extension, $param);
+        if (null !== $deny) {
+            return Response::generate(-4, $deny);
         }
         $content = self::sanitizeDataContent($extension, $content);
         $size = strlen($content);
@@ -403,6 +472,10 @@ class DataManager
         if (!in_array($extension, $config['extensions'])) {
             return Response::generate(-4, L('File extension %s not permit', $extension));
         }
+        $deny = self::activeContentDenyMessage($extension, $param);
+        if (null !== $deny) {
+            return Response::generate(-4, $deny);
+        }
         $content = self::sanitizeDataContent($extension, $content);
         $size = strlen($content);
         if ($size == 0) {
@@ -465,7 +538,7 @@ class DataManager
      * @return array
      * @throws \Exception
      */
-    public static function storeTempDataByPath($dataTempFullPath, $option = null)
+    public static function storeTempDataByPath($dataTempFullPath, $option = null, $param = [])
     {
         if (empty($option)) {
             $option = self::getConfigOption();
@@ -473,7 +546,7 @@ class DataManager
         $option = self::prepareOption($option);
         $dataTempFullPath = trim($dataTempFullPath, '/');
         if (preg_match(AbstractDataStorage::PATTERN_DATA_TEMP, $dataTempFullPath, $mat)) {
-            return self::storeTempData($mat[1], $mat[2], $option);
+            return self::storeTempData($mat[1], $mat[2], $option, $param);
         }
         return Response::generate(-1, 'TempPath Invalid', null);
     }
@@ -486,7 +559,7 @@ class DataManager
      * @return array
      * @throws \Exception
      */
-    public static function storeTempData($category, $dataTempPath, $option = null)
+    public static function storeTempData($category, $dataTempPath, $option = null, $param = [])
     {
         if (empty($option)) {
             $option = self::getConfigOption();
@@ -498,6 +571,16 @@ class DataManager
             return Response::generate(-1, L('TempPathNotExists'));
         }
         $extension = FileUtil::extension($dataTemp['filename']);
+        $deny = self::activeContentDenyMessage($extension, $param);
+        if (null !== $deny) {
+            // 清理已存在的临时文件，避免活动内容残留在 data_temp 目录
+            try {
+                $storage->delete(AbstractDataStorage::DATA_TEMP . '/' . $dataTemp['category'] . '/' . $dataTemp['path']);
+            } catch (\Exception $e) {
+            }
+            $storage->repository()->deleteTempById($dataTemp['id']);
+            return Response::generate(-4, $deny);
+        }
         $updateTimestamp = time();
         $path = date('Y/m/d/', $updateTimestamp) . (time() % 86400) . '_' . strtolower(Str::random(4)) . '_' . mt_rand(1000, 9999) . '.' . $extension;
         $fullPath = AbstractDataStorage::DATA . '/' . $category . '/' . $path;
