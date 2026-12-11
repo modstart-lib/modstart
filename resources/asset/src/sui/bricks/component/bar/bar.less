@@ -139,7 +139,9 @@
     // ---------------------------------------------------------------------
     .items {
         order: 2;
-        width: @barPageSize;
+        // 标签不换行（.text 已 nowrap），卡片按最宽标签自适应；常规标签保持 3.25rem 方形卡片
+        width: max-content;
+        min-width: @barPageSize;
         display: flex;
         flex-direction: column;
         background: var(--color-content-bg);
@@ -204,6 +206,10 @@
                 line-height: 0.875rem;
                 color: var(--color-tertiary);
                 transition: var(--transition);
+                // 标签不换行，卡片宽度（.items 的 max-content）负责兜住；
+                // 左右留 2px，超长标签撑宽卡片时也不会贴边
+                white-space: nowrap;
+                padding: 0 0.125rem;
             }
 
             .popup {
@@ -232,8 +238,11 @@
         order: 1;
         position: relative;
         display: block;
-        width: @barPageSize;
-        height: @barPageSize;
+        // 头像与卡片同宽：卡片宽度随标签自适应后，头像用 stretch + 1:1 比例跟随，避免头像比卡片窄
+        width: auto;
+        height: auto;
+        align-self: stretch;
+        aspect-ratio: 1 / 1;
         margin-bottom: 0.75rem;
         border-radius: 50%;
         cursor: pointer;
@@ -364,34 +373,33 @@ html.body-scroll-far {
         right: 0.75rem;
         bottom: 1.5rem;
 
+        // 窄屏只压缩行高与图标，卡片宽度继承基础规则（3.25rem 起、随标签自适应），
+        // 5 个中文字的标签才不会换行；这些覆盖的选择器必须与基础规则同样深
+        // （.items .item ...），否则会被基础规则覆盖（历史 bug：.item .text 不生效）
         .items {
-            width: 2.75rem;
-        }
+            .item {
+                height: 2.75rem;
 
-        .item {
-            height: 2.75rem;
+                .icon {
+                    font-size: 1.125rem;
+                    height: 1.125rem;
+                    line-height: 1.125rem;
+                }
 
-            .icon {
-                font-size: 1.125rem;
-                height: 1.125rem;
-                line-height: 1.125rem;
-            }
+                .text {
+                    font-size: 0.5625rem;
+                    line-height: 0.75rem;
+                }
 
-            .text {
-                font-size: 0.5625rem;
-                line-height: 0.75rem;
-            }
-
-            &.item-icon .icon {
-                font-size: 1.25rem;
-                height: 1.25rem;
-                line-height: 1.25rem;
+                &.item-icon .icon {
+                    font-size: 1.25rem;
+                    height: 1.25rem;
+                    line-height: 1.25rem;
+                }
             }
         }
 
         .item-top {
-            width: 2.75rem;
-            height: 2.75rem;
             margin-bottom: 0.5rem;
         }
 
@@ -402,7 +410,7 @@ html.body-scroll-far {
             font-size: 0.625rem;
         }
 
-        .item .popup,
+        .items .item .popup,
         .item-top .popup {
             right: calc(100% + 0.625rem);
             width: 11rem;
