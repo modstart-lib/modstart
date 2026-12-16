@@ -7,7 +7,9 @@ namespace ModStart\Data;
 use Illuminate\Support\Facades\Input;
 use Illuminate\Support\Str;
 use ModStart\Admin\Model\Data;
+use ModStart\Admin\Model\DataTemp;
 use ModStart\Core\Assets\AssetsUtil;
+use ModStart\Core\Dao\ModelUtil;
 use ModStart\Core\Exception\BizException;
 use ModStart\Core\Input\InputPackage;
 use ModStart\Core\Input\Response;
@@ -21,6 +23,7 @@ use ModStart\Data\Event\DataDeletedEvent;
 use ModStart\Data\Event\DataFileUploadedEvent;
 use ModStart\Data\Storage\FileDataStorage;
 use ModStart\Data\Support\DummyUploadedFile;
+use ModStart\Misc\Html\Purifier;
 
 /**
  * Class DataManager
@@ -40,12 +43,11 @@ class DataManager
      * 浏览器或服务器可直接执行的活动内容扩展名
      *
      * 上传文件最终落在 public/ 下，由 Web 服务器按扩展名直接返回：
-     * html 等格式会在主站源上被浏览器执行（stored XSS），
-     * php 等格式在服务器解析配置不当时会被执行（RCE）。
-     * 这类内容默认不允许通过通用上传入口写入，避免任意登录用户在主站源上发布可执行内容。
+     * php 等格式在服务器解析配置不当时会被执行（RCE），
+     * 这类内容默认不允许通过通用上传入口写入。
+     * HTML/SVG 是否允许由上传扩展名配置控制，内容过滤由 data.uploadConfig 控制。
      */
     private static $activeContentExtensions = [
-        'html', 'htm', 'xhtml', 'xht', 'shtml', 'shtm',
         'css',
         'php', 'php3', 'php4', 'php5', 'php7', 'phtml', 'pht', 'phar',
         'jsp', 'jspx', 'asp', 'aspx', 'ashx', 'asmx', 'cgi', 'pl',
@@ -60,6 +62,28 @@ class DataManager
     public static function isActiveContentExtension($extension)
     {
         return in_array(strtolower($extension), self::$activeContentExtensions);
+    }
+
+    /**
+     * 当前扩展名是否开启了上传内容过滤
+     *
+     * 对应 data.php 中的 uploadConfig.htmlUploadFilter / svgUploadFilter，
+     * 默认开启，配置为 false 时关闭对应格式的内容过滤。
+     *
+     * @param string $extension
+     * @return bool
+     */
+    private static function isUploadFilterEnabled($extension)
+    {
+        $extension = strtolower($extension);
+        $config = config('data.uploadConfig', []);
+        if (in_array($extension, ['html', 'htm', 'xhtml', 'xht', 'shtml', 'shtm'])) {
+            return isset($config['htmlUploadFilter']) ? boolval($config['htmlUploadFilter']) : true;
+        }
+        if ('svg' === $extension) {
+            return isset($config['svgUploadFilter']) ? boolval($config['svgUploadFilter']) : true;
+        }
+        return false;
     }
 
     /**
@@ -276,16 +300,90 @@ class DataManager
             'param' => $param,
         ];
         if ('uploadEnd' == $action) {
-            return $storage->multiPartUploadEnd($callParam);
+            $ret = $storage->multiPartUploadEnd($callParam);
+            return self::sanitizeMultiPartUploadResult($storage, $ret, $extension);
         }
         if ('init' == $action) {
             return $storage->multiPartInit($callParam);
         }
         $callParam['input'] = $input;
         $ret = $storage->multiPartUpload($callParam);
+        $ret = self::sanitizeMultiPartUploadResult($storage, $ret, $extension);
         if (!empty($ret['data']['finished'])) {
             if (Input::get('fullPath', false)) {
                 $ret['data']['preview'] = PathUtil::fixFull($ret['data']['preview']);
+            }
+        }
+        return $ret;
+    }
+
+    /**
+     * 分片上传/前端直传完成后的统一内容过滤
+     *
+     * HTML/SVG 按 data.uploadConfig 中的过滤开关处理，内置在文件上传链路中，
+     * 避免各存储驱动重复实现。
+     *
+     * @param AbstractDataStorage $storage
+     * @param array $ret
+     * @param string $extension
+     * @return array
+     */
+    private static function sanitizeMultiPartUploadResult($storage, $ret, $extension)
+    {
+        if (empty($ret['data']['finished'])) {
+            return $ret;
+        }
+        if (!self::isUploadFilterEnabled($extension)) {
+            return $ret;
+        }
+        $path = isset($ret['data']['path']) ? $ret['data']['path'] : '';
+        if ('' === $path) {
+            return $ret;
+        }
+        $content = $storage->get($path);
+        if (null === $content || false === $content) {
+            try {
+                $storage->delete($path);
+            } catch (\Exception $e) {
+            }
+            if (!empty($ret['data']['data']['id'])) {
+                $storage->repository()->deleteTempById($ret['data']['data']['id']);
+            }
+            return Response::generate(-4, 'Upload filter read failed');
+        }
+        try {
+            $clean = self::sanitizeDataContent($extension, $content);
+        } catch (\Exception $e) {
+            try {
+                $storage->delete($path);
+            } catch (\Exception $e2) {
+            }
+            if (!empty($ret['data']['data']['id'])) {
+                $storage->repository()->deleteTempById($ret['data']['data']['id']);
+            }
+            return Response::generate(-4, $e->getMessage());
+        }
+        if ('' === $clean) {
+            try {
+                $storage->delete($path);
+            } catch (\Exception $e) {
+            }
+            if (!empty($ret['data']['data']['id'])) {
+                $storage->repository()->deleteTempById($ret['data']['data']['id']);
+            }
+            return Response::generate(-5, L('File content empty'));
+        }
+        if ($clean !== $content) {
+            $storage->put($path, $clean);
+            $size = strlen($clean);
+            $md5 = md5($clean);
+            if (!empty($ret['data']['data']['id'])) {
+                ModelUtil::update(DataTemp::class, ['id' => $ret['data']['data']['id']], [
+                    'size' => $size,
+                    'md5' => $md5,
+                ]);
+                $ret['data']['data']['size'] = $size;
+                $ret['data']['data']['md5'] = $md5;
             }
         }
         return $ret;
@@ -411,17 +509,46 @@ class DataManager
     }
 
     /**
-     * 按扩展名清洗文件内容（目前仅处理 SVG 存储型 XSS）
+     * 按扩展名过滤文件内容（HTML、SVG 存储型 XSS 防护）
      * @param $extension string
      * @param $content string
      * @return string
      */
-    private static function sanitizeDataContent($extension, $content)
+    public static function sanitizeDataContent($extension, $content)
     {
-        if ('svg' === strtolower($extension)) {
+        $extension = strtolower($extension);
+        if (!self::isUploadFilterEnabled($extension)) {
+            return $content;
+        }
+        if ('svg' === $extension) {
             return FileUtil::sanitizeSvg($content);
         }
+        if (in_array($extension, ['html', 'htm', 'xhtml', 'xht', 'shtml', 'shtm'])) {
+            return self::sanitizeHtmlContent($content);
+        }
         return $content;
+    }
+
+    /**
+     * 过滤上传 HTML 文件内容，移除脚本、事件属性、危险协议及 SVG/iframe 等可执行元素
+     *
+     * @param string $content
+     * @return string
+     */
+    private static function sanitizeHtmlContent($content)
+    {
+        return Purifier::cleanHtml($content, [
+            'HTML.Allowed' => 'p,br,div,span,a[href|title|target],strong,b,i,em,u,s,ul,ol,li,h1,h2,h3,h4,h5,h6,code,pre,blockquote,img[src|alt|width|height],table,thead,tbody,tr,td[colspan|rowspan],th[colspan|rowspan]',
+            'HTML.SafeIframe' => false,
+            'AutoFormat.AutoParagraph' => false,
+            'CSS.AllowTricky' => false,
+            'Attr.AllowedFrameTargets' => ['_blank', '_self'],
+            'URI.AllowedSchemes' => [
+                'http' => true,
+                'https' => true,
+                'mailto' => true,
+            ],
+        ]);
     }
 
     /**
@@ -593,15 +720,20 @@ class DataManager
             return Response::generate(-3, L('TempPathNotExists'));
         }
 
-        // 临时文件转正式存储前清洗 SVG 内容，避免分片上传绕过清洗
-        if ('svg' === strtolower($extension)) {
+        // 临时文件转正式存储前过滤内容，并同步过滤后的实际大小与 md5
+        if (self::isUploadFilterEnabled($extension)) {
             $rawContent = $storage->get($from);
             if (null !== $rawContent && false !== $rawContent) {
                 $cleanContent = self::sanitizeDataContent($extension, $rawContent);
                 if ($cleanContent !== $rawContent) {
                     $storage->put($from, $cleanContent);
-                    $dataTemp['size'] = strlen($cleanContent);
-                    $dataTemp['md5'] = md5($cleanContent);
+                    $rawContent = $cleanContent;
+                }
+                $actualSize = strlen($rawContent);
+                $actualMd5 = md5($rawContent);
+                if ($dataTemp['size'] != $actualSize || $dataTemp['md5'] != $actualMd5) {
+                    $dataTemp['size'] = $actualSize;
+                    $dataTemp['md5'] = $actualMd5;
                 }
             }
         }

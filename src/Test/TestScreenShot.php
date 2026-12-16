@@ -44,7 +44,7 @@ use ModStart\Core\Util\FileUtil;
 class TestScreenShot
 {
     /** @var int 默认截图宽度 */
-    const DEFAULT_WIDTH = 1100;
+    const DEFAULT_WIDTH = 1280;
 
     /** @var int 默认截图高度 */
     const DEFAULT_HEIGHT = 800;
@@ -100,6 +100,9 @@ class TestScreenShot
             TestUi::stopServer();
             return false;
         }
+        // 统一电脑端截图为 1280×800：先切换视口再登录后台，避免登录态丢失；
+        // 截图前的 browserGet 使用此视口，无需在 capturePage 里再次 setViewport（重设视口会重建 context）。
+        TestBrowser::setViewport(1280, 800, false, 2);
         if (!TestUi::browserLogin($username, $password)) {
             echo "ERROR: 后台登录失败（请确认 .env 已设置 MS_AUTO_TEST=1 且 $username/$password 账号存在）\n";
             TestUi::stopBrowser();
@@ -206,8 +209,9 @@ class TestScreenShot
             'compress' => true,
             'quality' => 85,
             'clear' => true,
-            // null = 默认四组（pc / pcFull / m / mFull）；传 ['pc','m'] 只截视口图（快速自检用）
-            'modes' => null,
+            // 只截视口图（pc / m）：预览清单禁止 pcFull/mFull，整页长图耗时且易卡住浏览器；
+            // 需要整页长图自检时显式传 ['pc','pcFull','m','mFull']
+            'modes' => array('pc', 'm'),
             // 是否删除目录里「本次未生成」的旧文件；快速模式（只截部分页面 / 部分模式）必须传 false
             'prune' => true,
             'beforeCapture' => null,

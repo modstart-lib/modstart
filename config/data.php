@@ -1,6 +1,10 @@
 <?php
 return [
     'baseUrl' => env('DATA_BASE_URL', '/'),
+    'uploadConfig' => [
+        'htmlUploadFilter' => true,
+        'svgUploadFilter' => true,
+    ],
     'upload' => [
         'image' => [
             'maxSize' => 1024 * 1024 * 1024,

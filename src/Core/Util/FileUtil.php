@@ -1001,7 +1001,11 @@ class FileUtil
     {
         if ($node instanceof \DOMElement) {
             $tag = strtolower($node->localName ? $node->localName : $node->nodeName);
-            if (in_array($tag, ['script', 'foreignobject', 'iframe', 'embed', 'object', 'handler', 'listener', 'meta', 'base'])) {
+            if (in_array($tag, [
+                'script', 'foreignobject', 'iframe', 'embed', 'object', 'handler', 'listener', 'meta', 'base',
+                // SMIL 动画可通过 attributeName/values 改写 href 为 javascript:，一并移除
+                'animate', 'animatetransform', 'animatemotion', 'set', 'discard', 'mpath',
+            ])) {
                 if ($node->parentNode) {
                     $node->parentNode->removeChild($node);
                 }
