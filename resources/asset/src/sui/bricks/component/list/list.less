@@ -631,6 +631,15 @@
         }
     }
 
+    // Grid card descriptions stay on a single line with ellipsis so sibling cards keep equal height.
+    .row .item-i:not(.item-i-line) .desc {
+        display: block;
+        height: 1.25rem;
+        max-height: 1.25rem;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+    }
+
     // 行式变体的行分隔：独立一条相邻兄弟规则（写进 .item-i 嵌套里会被 less
     // 展开成「完整路径 + 完整路径」导致永不匹配）
     .item-i.item-i-line + .item-i.item-i-line {
