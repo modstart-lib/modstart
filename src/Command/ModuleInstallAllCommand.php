@@ -3,6 +3,7 @@
 namespace ModStart\Command;
 
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Log;
 use ModStart\Admin\Auth\Admin;
 use ModStart\Admin\Model\AdminUser;
 use ModStart\Core\Dao\ModelUtil;
@@ -18,6 +19,7 @@ class ModuleInstallAllCommand extends Command
     public function handle()
     {
         $failed = false;
+        $failedModules = [];
         $linkAsset = $this->option('link-asset');
         $this->info("ModuleInstallAll\n");
 
@@ -42,14 +44,25 @@ class ModuleInstallAllCommand extends Command
                 continue;
             }
             $this->warn(">>> Module $module Installing");
-            $ret = ModuleManager::install($module, false, [
-                'linkAsset' => $linkAsset,
-            ]);
+            try {
+                $ret = ModuleManager::install($module, false, [
+                    'linkAsset' => $linkAsset,
+                ]);
+            } catch (\Exception $e) {
+                $message = $e->getMessage();
+                Log::error("MS.ModuleInstallAll.Exception - $module - $message");
+                $ret = Response::generateError($message);
+            }
             if (Response::isSuccess($ret)) {
                 $this->info($ret['data']['output']);
             } else {
-                $this->error($ret['msg']);
+                $errorMessage = $ret['msg'];
+                if (!empty($ret['data']['output']) && false === strpos($errorMessage, $ret['data']['output'])) {
+                    $errorMessage .= "\n" . $ret['data']['output'];
+                }
+                $this->error(">>> Module $module Install Error\n" . $errorMessage);
                 $failed = true;
+                $failedModules[] = $module;
             }
             $this->info("");
         }
@@ -83,7 +96,7 @@ class ModuleInstallAllCommand extends Command
         $this->publishHotfixFiles();
 
         if ($failed) {
-            $this->error("ModuleInstallAll Run Finished With Errors");
+            $this->error("ModuleInstallAll Run Finished With Errors: " . join(', ', $failedModules));
             return 1;
         }
 

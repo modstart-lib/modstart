@@ -3,11 +3,11 @@
 
 namespace ModStart\Module;
 
-use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use ModStart\Core\Exception\BizException;
 use ModStart\Core\Input\Response;
+use ModStart\Core\Util\ArtisanUtil;
 use ModStart\Core\Util\ArrayUtil;
 use ModStart\Core\Util\FileUtil;
 use ModStart\Core\Util\SerializeUtil;
@@ -112,20 +112,29 @@ class ModuleManager
 
     private static function callCommand($command, $param = [])
     {
-        try {
-            $exitCode = Artisan::call($command, $param);
-            $output = trim(Artisan::output());
-            if (0 !== $exitCode) {
-                Log::error("MS.ModuleManager.CallCommand.Error - $command - $output");
-                return Response::generate(-1, "ERROR:$exitCode", ['output' => $output]);
+        list($exitCode, $output, $exception) = ArtisanUtil::call($command, $param);
+        if (null !== $exception) {
+            $msg = trim($exception->getMessage());
+            if ('' !== $output && false === strpos($msg, $output)) {
+                $msg .= "\n" . $output;
             }
-            return Response::generateSuccessData(['output' => $output]);
-        } catch (BizException $e) {
-            return Response::generateError($e->getMessage());
-        } catch (\Exception $e) {
-            $message = $e->getMessage();
-            return Response::generateError(L('ServerError') . ': ' . $message);
+            if ($exception instanceof BizException) {
+                Log::error("MS.ModuleManager.CallCommand.BizException - $command - $msg");
+                return Response::generateError($msg);
+            }
+            $msg = L('ServerError') . ': ' . $msg;
+            Log::error("MS.ModuleManager.CallCommand.Exception - $command - $msg");
+            return Response::generateError($msg);
         }
+        if (0 !== $exitCode) {
+            Log::error("MS.ModuleManager.CallCommand.Error - $command - $output");
+            $msg = "ERROR:$exitCode";
+            if ('' !== $output) {
+                $msg .= "\n" . $output;
+            }
+            return Response::generate(-1, $msg, ['output' => $output]);
+        }
+        return Response::generateSuccessData(['output' => $output]);
     }
 
     /**
