@@ -18,6 +18,7 @@ class ModuleInstallAllCommand extends Command
 
     public function handle()
     {
+        ModuleManager::clearCache();
         $failed = false;
         $failedModules = [];
         $linkAsset = $this->option('link-asset');
@@ -51,6 +52,10 @@ class ModuleInstallAllCommand extends Command
             } catch (\Exception $e) {
                 $message = $e->getMessage();
                 Log::error("MS.ModuleInstallAll.Exception - $module - $message");
+                $ret = Response::generateError($message);
+            } catch (\Throwable $e) {
+                $message = $e->getMessage();
+                Log::error("MS.ModuleInstallAll.Throwable - $module - $message");
                 $ret = Response::generateError($message);
             }
             if (Response::isSuccess($ret)) {

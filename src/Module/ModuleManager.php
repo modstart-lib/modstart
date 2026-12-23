@@ -29,9 +29,22 @@ class ModuleManager
      */
     const MODULE_SYSTEM_OVERWRITE_CONFIG = 'ModuleSystemOverwriteConfig';
 
+    /**
+     * 模块基本信息内存缓存，clearCache 时可一并清空
+     * @var array
+     */
+    private static $moduleBasicCache = [];
+    /**
+     * 已安装模块列表内存缓存，clearCache 时可一并清空
+     * @var array|null
+     */
+    private static $allInstalledModulesCache = null;
+
     public static function clearCache()
     {
         Cache::forget(ModStart::cacheKey(self::CACHE_KEY_ALL_INSTALLED_MODULES));
+        self::$moduleBasicCache = [];
+        self::$allInstalledModulesCache = null;
     }
 
     /**
@@ -41,20 +54,19 @@ class ModuleManager
      */
     public static function getModuleBasic($name)
     {
-        static $basic = [];
-        if (array_key_exists($name, $basic)) {
-            return $basic[$name];
+        if (array_key_exists($name, self::$moduleBasicCache)) {
+            return self::$moduleBasicCache[$name];
         }
         if (!self::isValidModuleName($name)) {
-            $basic[$name] = null;
-            return $basic[$name];
+            self::$moduleBasicCache[$name] = null;
+            return self::$moduleBasicCache[$name];
         }
         if (file_exists($path = self::path($name, 'config.json'))) {
             $config = json_decode(file_get_contents($path), true);
             if (empty($config)) {
                 BizException::throws('模块配置文件错误 - ' . $name);
             }
-            $basic[$name] = array_merge([
+            self::$moduleBasicCache[$name] = array_merge([
                 'name' => 'None',
                 'title' => 'None',
                 'version' => '1.0.0',
@@ -105,9 +117,9 @@ class ModuleManager
                 'providers' => [],
             ], $config);
         } else {
-            $basic[$name] = null;
+            self::$moduleBasicCache[$name] = null;
         }
-        return $basic[$name];
+        return self::$moduleBasicCache[$name];
     }
 
     private static function callCommand($command, $param = [])
@@ -432,14 +444,13 @@ class ModuleManager
      */
     public static function listAllInstalledModules($forceReload = false)
     {
-        static $modules = null;
         if ($forceReload) {
-            $modules = null;
+            self::$allInstalledModulesCache = null;
         }
-        if (null !== $modules) {
-            return $modules;
+        if (null !== self::$allInstalledModulesCache) {
+            return self::$allInstalledModulesCache;
         }
-        $modules = Cache::remember(ModStart::cacheKey(self::CACHE_KEY_ALL_INSTALLED_MODULES), 60, function () {
+        self::$allInstalledModulesCache = Cache::remember(ModStart::cacheKey(self::CACHE_KEY_ALL_INSTALLED_MODULES), 60, function () {
             $modules = array_merge(self::listUserInstalledModules(), self::listSystemInstalledModules());
             /**
              * 过滤出真实可用的模块
@@ -449,7 +460,7 @@ class ModuleManager
             }, ARRAY_FILTER_USE_BOTH);
             return $modules;
         });
-        return $modules;
+        return self::$allInstalledModulesCache;
     }
 
     /**

@@ -34,6 +34,9 @@ class ArtisanUtil
         } catch (\Exception $e) {
             $exception = $e;
             $exitCode = -1;
+        } catch (\Throwable $e) {
+            $exception = $e;
+            $exitCode = -1;
         }
         $outputText = trim($output->fetch());
         return [$exitCode, $outputText, $exception];
