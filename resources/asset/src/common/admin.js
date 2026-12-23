@@ -1,5 +1,6 @@
 window._rootWindow = MS.util.getRootWindow();
 window._pageTabManager = {
+    runsOnFocus: [],
     /**
      * 打开后台页面
      * 标签页管理只在「开启标签页的桌面端根窗口」创建，
@@ -993,15 +994,25 @@ $(window).on('load', function () {
             tabManager.updateNewWindowHref();
         });
         tabManager.updateNewWindowHref();
-        $(document).on('click', '[data-tab-open]', function () {
-            let url = $(this).attr('href');
-            if (['javascript:;'].includes(url)) {
-                return;
-            }
-            let title = $(this).attr('data-tab-title');
-            if (!title) {
-                title = $(this).text();
-            }
+        window._pageTabManager = tabManager
+        tabManager.restore();
+        setTimeout(updateTabScrollbar, 60);
+    } else {
+        $adminTabRefresh.addClass('is-hidden');
+        $adminTabNewWindow.addClass('is-hidden');
+    }
+
+    // 标签页内页面 / 手机端 / 关闭标签页时，open 兜底会转交根窗口标签管理或当前窗口跳转
+    $(document).on('click', '[data-tab-open]', function () {
+        let url = $(this).attr('href');
+        if (['javascript:;'].includes(url)) {
+            return;
+        }
+        let title = $(this).attr('data-tab-title');
+        if (!title) {
+            title = $(this).text();
+        }
+        if ($('html').is('[page-tabs-enable]') && !isMobile && !$('html').is('[data-page-is-tab]')) {
             _rootWindow._pageTabManager.open(url, title, {
                 focus: function () {
                     tabManager.activeUrl(url);
@@ -1010,15 +1021,11 @@ $(window).on('load', function () {
                     tabManager.blurUrl(url);
                 }
             });
-            return false;
-        });
-        window._pageTabManager = tabManager
-        tabManager.restore();
-        setTimeout(updateTabScrollbar, 60);
-    } else {
-        $adminTabRefresh.addClass('is-hidden');
-        $adminTabNewWindow.addClass('is-hidden');
-    }
+        } else {
+            window._pageTabManager.open(url, title);
+        }
+        return false;
+    });
 
     // 全屏
     var $fullscreen = $frame.find('#fullScreenTrigger')
