@@ -2625,11 +2625,27 @@ body {
         font-size: var(--font-size);
     }
 
+    // range editor keeps the Element default 3px vertical padding and 1px border,
+    // so its inner content box is 0.5rem shorter than the control height.
+    // separator / icon must use that inner height as line-height, otherwise the
+    // text ("至") and the whole control baseline sit 3px lower than the dates.
+    .el-range-editor .el-range-separator,
+    .el-range-editor .el-range__icon {
+        line-height: calc(var(--size-control-height) - 0.5rem);
+        font-size: var(--font-size);
+    }
+
     .el-range-editor--mini .el-range-separator,
     .el-range-editor--small .el-range-separator,
     .el-range-editor--mini .el-range__icon,
     .el-range-editor--small .el-range__icon {
-        line-height: calc(var(--size-control-height) - 0.125rem);
+        line-height: calc(var(--size-control-height) - 0.5rem);
+        font-size: var(--font-size);
+    }
+
+    .el-range-editor--medium .el-range-separator,
+    .el-range-editor--medium .el-range__icon {
+        line-height: calc(var(--size-control-height-lg) - 0.5rem);
         font-size: var(--font-size);
     }
 
